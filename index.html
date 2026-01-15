@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>餅乾工廠：分數填空練習</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        html, body { height: 100%; overflow: hidden; touch-action: manipulation; }
+        .msg-bubble {
+            padding: 0.75rem 1.25rem; border-radius: 999px; font-size: 1.1rem;
+            font-weight: 700; display: flex; align-items: center; gap: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); line-height: 1.2; flex-wrap: wrap;
+        }
+        @media (max-width: 640px) { .msg-bubble { font-size: 1rem; padding: 0.5rem 1rem; } }
+        
+        .step-badge {
+            width: 1.75rem; height: 1.75rem; color: white; border-radius: 9999px;
+            display: flex; align-items: center; justify-content: center; font-size: 0.9rem; font-weight: 900; flex-shrink: 0;
+        }
+        
+        @keyframes fade-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fade-in 0.5s ease-out forwards; }
+        @keyframes pop-in { 0% { transform: scale(0); } 70% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        .animate-pop-in { animation: pop-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+        @keyframes scale-up { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .animate-scale-up { animation: scale-up 0.5s ease-out forwards; }
+        @keyframes bounce-custom { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+        .animate-bounce-custom { animation: bounce-custom 2s infinite; }
+        @keyframes highlight-pulse { 0%, 100% { transform: scale(1); text-shadow: 0 0 0 rgba(251, 191, 36, 0); } 50% { transform: scale(1.15); text-shadow: 0 0 10px rgba(251, 191, 36, 0.8); color: #d97706; } }
+        .highlight-pulse { animation: highlight-pulse 2s infinite; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+        .animate-shake { animation: shake 0.3s ease-in-out; }
+
+        input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        .scroll-content { -webkit-overflow-scrolling: touch; padding-bottom: 120px; }
+    </style>
+</head>
+<body class="bg-[#e8e4d9] font-sans text-gray-800">
+    <div id="root" class="h-full w-full"></div>
+
+    <script type="text/babel" data-type="module">
+        import { RotateCcw, ChevronRight, CheckCircle, Cookie as CookieIcon, Plus, Minus, X, ArrowRight, Play, MousePointerClick, HelpCircle } from 'https://esm.sh/lucide-react@0.263.1?deps=react@18.2.0';
+        
+        const { useState, useMemo, useEffect, useRef } = React;
+
+        // --- 全域常數與輔助元件 ---
+        const COLORS = {
+            fraction: "#eec170", whole: "#d97706", highlight: "#fbbf24", 
+            ghost: "rgba(156, 163, 175, 0.5)", 
+            borrow: "#ef4444", 
+            group: "#3b82f6", multiply: "#8b5cf6"
+        };
+
+        const FractionDisplay = ({ w, n, d, color = "text-amber-900", size = "text-xl", showW = true, highlightW = false, highlightF = false, highlightAll = false, isIntegerOnly = false }) => {
+            const wClass = highlightW || highlightAll ? "highlight-pulse font-black text-amber-600" : "";
+            const fClass = highlightF || highlightAll ? "highlight-pulse font-black text-amber-600" : "";
+            if (isIntegerOnly) return (<div className={`inline-flex items-center align-middle gap-1 ${color} ${size} font-bold transition-all duration-300`}><span className={`scale-110 ${wClass}`}>{w}</span></div>);
+            return (
+            <div className={`inline-flex items-center align-middle gap-1 ${color} ${size} font-bold transition-all duration-300`}>
+                {showW && w > 0 && <span className={`mr-1 scale-110 ${wClass}`}>{w}</span>}
+                {(n !== undefined && d !== undefined) && ((n === 0 && w > 0) ? null : (<div className={`flex flex-col items-center leading-none mx-0.5 ${fClass}`}><span className="border-b-2 border-current px-1 pb-0.5 min-w-[1.2em] text-center">{n}</span><span className="pt-0.5 min-w-[1.2em] text-center">{d}</span></div>))}
+                {w === 0 && n === 0 && <span>0</span>}
+            </div>
+            );
+        };
+
+        const CookieSlice = ({ startAngle, endAngle, color, index, parentId, isExploded }) => {
+            const startRad = (startAngle - 90) * (Math.PI / 180);
+            const endRad = (endAngle - 90) * (Math.PI / 180);
+            const r = 40; const cx = 50; const cy = 50;
+            const x1 = cx + r * Math.cos(startRad); const y1 = cy + r * Math.sin(startRad);
+            const x2 = cx + r * Math.cos(endRad); const y2 = cy + r * Math.sin(endRad);
+            const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+            const pathData = [ "M", cx, cy, "L", x1, y1, "A", r, r, 0, largeArcFlag, 1, x2, y2, "Z" ].join(" ");
+
+            const seed = (index + 1) * (parentId + 1) * 123;
+            const simpleRand = (s) => { const x = Math.sin(s) * 10000; return x - Math.floor(x); };
+            const chipCount = 2 + Math.floor(simpleRand(seed) * 2);
+            const chips = [];
+            for(let i=0; i<chipCount; i++) { chips.push({ rFactor: 0.2 + simpleRand(seed+i) * 0.5, angleFactor: simpleRand(seed+i+100), size: 3.5 + simpleRand(seed+i+200) * 1.5 }); }
+
+            const midAngle = (startAngle + endAngle) / 2;
+            const midRad = (midAngle - 90) * (Math.PI / 180);
+            const explodeDist = isExploded ? 20 : 0; 
+            const tx = Math.cos(midRad) * explodeDist;
+            const ty = Math.sin(midRad) * explodeDist;
+
+            return (
+            <g style={{ transform: `translate(${tx}px, ${ty}px)`, transition: 'transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)' }}>
+                <path d={pathData} fill={color} /> <path d={pathData} fill="none" stroke="rgba(0,0,0,0.05)" strokeWidth="2" />
+                {chips.map((chip, i) => {
+                    const myAngle = startAngle + (chip.angleFactor * (endAngle - startAngle) * 0.6) + ((endAngle - startAngle) * 0.2); 
+                    const myRad = (myAngle - 90) * (Math.PI / 180);
+                    const dist = chip.rFactor * r;
+                    return <circle key={i} cx={cx + dist * Math.cos(myRad)} cy={cy + dist * Math.sin(myRad)} r={chip.size} fill="#5d4037" opacity="0.9" />;
+                })}
+            </g>
+            );
+        };
+
+        const Cookie = ({ numerator, denominator, isGhost = false, highlight = false, customColor, idPrefix = "c", isExploded = false, onClick, className = "", showFractionCenter = false }) => {
+            const slices = [];
+            const safeDenom = (denominator === 0 || denominator === '') ? 1 : denominator;
+            const sliceAngle = 360 / safeDenom;
+            const sliceColor = isGhost ? COLORS.ghost : highlight ? COLORS.highlight : (customColor || COLORS.fraction);
+            for (let i = 0; i < numerator; i++) {
+                slices.push(<CookieSlice key={i} index={i} parentId={parseInt(idPrefix.replace(/\D/g,'')) || 0} startAngle={i * sliceAngle} endAngle={(i + 1) * sliceAngle} color={sliceColor} isExploded={isExploded} />);
+            }
+            
+            const GhostX = () => (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+                    <X className="text-red-600 w-[80%] h-[80%] drop-shadow-md" strokeWidth={4} />
+                </div>
+            );
+
+            return (
+            <div onClick={onClick} className={`relative w-20 h-20 md:w-24 md:h-24 transition-all duration-500 ${highlight ? 'scale-110 drop-shadow-xl' : ''} ${className}`}>
+                <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible">
+                    <circle cx="50" cy="50" r="41" fill="none" stroke={isGhost ? "#e5e7eb" : "#fcd34d"} strokeWidth="1" strokeDasharray="4 4" />
+                    <g style={{ opacity: isGhost ? 0.6 : 1 }}>{slices}</g>
+                </svg>
+                
+                {!isGhost && !isExploded && numerator > 0 && numerator < denominator && (
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="bg-white/90 px-1 py-0.5 rounded text-xs font-bold text-amber-900 shadow-sm backdrop-blur-sm border border-amber-100 flex flex-col items-center leading-none">
+                            <span className="border-b border-amber-900 px-0.5">{numerator}</span><span>{denominator}</span>
+                        </div>
+                    </div>
+                )}
+                
+                {showFractionCenter && (
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none animate-fade-in z-20">
+                        <div className="bg-red-100/95 px-2 py-1 rounded-lg shadow-md border border-red-200">
+                            <FractionDisplay w={0} n={denominator} d={denominator} size="text-sm" color="text-red-700" />
+                        </div>
+                    </div>
+                )}
+
+                {isGhost && <GhostX />}
+            </div>
+            );
+        };
+
+        const CookieGroup = ({ whole, num, den, label, idBase = 0, colorOverride }) => {
+            return (
+            <div className="flex flex-col items-center p-2 md:p-3 bg-white/60 rounded-2xl border border-amber-100 shadow-sm backdrop-blur-sm min-w-[100px] md:min-w-[120px]">
+                <div className="flex items-center gap-1 md:gap-2 mb-2 min-h-[80px] md:min-h-[90px] flex-wrap justify-center">
+                {Array.from({ length: whole }).map((_, i) => (<div key={`whole-${i}`} className="hover:scale-105 transition-transform"><Cookie numerator={den} denominator={den} customColor={colorOverride || COLORS.whole} idPrefix={`${idBase}w${i}`} /></div>))}
+                {num > 0 && (<div className="hover:scale-105 transition-transform"><Cookie numerator={num} denominator={den} customColor={colorOverride} idPrefix={`${idBase}p`} /></div>)}
+                {whole === 0 && num === 0 && (<div className="opacity-30 grayscale"><Cookie numerator={den} denominator={den} isGhost /></div>)}
+                </div>
+                {label && (<div className="bg-amber-100/80 px-3 py-1 rounded-full mt-1"><div className="font-bold text-amber-800 text-xs md:text-sm flex items-center gap-1 md:gap-2">{label}: <FractionDisplay w={whole} n={num} d={den} size="text-sm md:text-lg" /></div></div>)}
+            </div>
+            );
+        };
+
+        const FractionInput = ({ targetW, targetN, d, onCheck, userW, setUserW, userN, setUserN, wCorrect, setWCorrect, nCorrect, setNCorrect }) => {
+            const showWInput = targetW !== null;
+            const showNInput = targetN !== null;
+            
+            const wDone = !showWInput || wCorrect === true;
+            const nDone = !showNInput || nCorrect === true;
+            const allDone = wDone && nDone;
+            
+            const handleInput = (setter, correctSetter) => (e) => {
+                const value = e.target.value;
+                if (value === '') { setter(''); } 
+                else { const parsed = parseInt(value); if (!isNaN(parsed)) setter(parsed); }
+                if (correctSetter) correctSetter(null);
+            };
+
+            return (
+                <div className="flex flex-col items-center gap-3 bg-white p-4 rounded-xl border-2 border-indigo-100 shadow-md animate-pop-in">
+                    <div className="flex items-center gap-2">
+                        {showWInput && (
+                            <input 
+                                type="number" 
+                                value={userW} 
+                                onChange={handleInput(setUserW, setWCorrect)}
+                                placeholder="?"
+                                className={`w-16 h-16 text-3xl text-center border-4 rounded-xl focus:outline-none font-bold ${wCorrect === false ? 'border-red-400 bg-red-50 animate-shake' : wCorrect === true ? 'border-green-500 bg-green-50' : 'border-indigo-300 focus:border-indigo-500'}`}
+                            />
+                        )}
+                        {showNInput && (
+                            <div className="flex flex-col items-center gap-1">
+                                <input 
+                                    type="number" 
+                                    value={userN} 
+                                    onChange={handleInput(setUserN, setNCorrect)}
+                                    placeholder="?"
+                                    className={`w-14 h-12 text-2xl text-center border-2 rounded-lg font-bold ${nCorrect === false ? 'border-red-400 bg-red-50 animate-shake' : nCorrect === true ? 'border-green-500 bg-green-50' : 'border-indigo-300 focus:border-indigo-500'}`}
+                                />
+                                <div className="w-14 h-0.5 bg-gray-400"></div>
+                                <div className="text-xl font-bold text-gray-500">{d}</div>
+                            </div>
+                        )}
+                    </div>
+                    
+                    {!allDone && (
+                        <button onClick={() => onCheck(targetW, targetN)} className="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 px-6 rounded-full shadow-md active:scale-95 transition-all flex items-center gap-2"><HelpCircle size={20} /> 檢查答案</button>
+                    )}
+                    {allDone && (<div className="text-green-600 font-bold flex items-center gap-1 animate-bounce-custom"><CheckCircle size={20} /> 太棒了！</div>)}
+                    {showWInput && wCorrect === false && <div className="text-red-500 font-bold text-xs">整數算錯囉</div>}
+                    {showNInput && nCorrect === false && <div className="text-red-500 font-bold text-xs">分子算錯囉</div>}
+                </div>
+            );
+        };
+
+        const ResultView = ({w, n, d, onCheck, hint, isAllCorrect, userW, setUserW, userN, setUserN, wCorrect, setWCorrect, nCorrect, setNCorrect}) => (
+            <div className="flex flex-col items-center gap-6 md:gap-8 animate-fade-in w-full">
+                <div className="text-2xl md:text-3xl text-green-700 font-black bg-green-100 px-6 py-4 rounded-2xl shadow-lg border-b-4 border-green-300 flex flex-col items-center gap-3">
+                    <div className="flex items-center gap-2"><CheckCircle size={32} /> 請輸入最後答案：</div>
+                    {hint && <div className="text-sm text-green-800 font-medium mb-2">{hint}</div>}
+                    <FractionInput targetW={w} targetN={n} d={d} onCheck={onCheck} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} />
+                </div>
+                {isAllCorrect && (
+                    <div className="flex gap-2 flex-wrap justify-center max-w-2xl bg-white/50 p-4 md:p-6 rounded-3xl w-full animate-fade-in">
+                        {Array.from({length: w}).map((_,i) => (<Cookie key={i} numerator={d} denominator={d} customColor={COLORS.whole} idPrefix={`final${i}`} />))}
+                        {n > 0 && <Cookie numerator={n} denominator={d} idPrefix="finalRem" />}
+                    </div>
+                )}
+            </div>
+        );
+
+        // --- 主應用程式 ---
+        const CookieFractionApp = () => {
+            const [w1, setW1] = useState(2);
+            const [n1, setN1] = useState(1); 
+            const [w2, setW2] = useState(1);
+            const [n2, setN2] = useState(3);
+            const [d, setD] = useState(4);
+            const [operation, setOperation] = useState('sub'); 
+            const [step, setStep] = useState(0);
+            
+            const [userW, setUserW] = useState('');
+            const [userN, setUserN] = useState('');
+            const [wCorrect, setWCorrect] = useState(null);
+            const [nCorrect, setNCorrect] = useState(null);
+            const [manualTrigger, setManualTrigger] = useState(false); 
+
+            useEffect(() => {
+                setUserW(''); setUserN(''); setWCorrect(null); setNCorrect(null); setManualTrigger(false);
+            }, [step]);
+
+            const valW1 = w1 === '' ? 0 : w1;
+            const valN1 = n1 === '' ? 0 : n1;
+            const valW2 = w2 === '' ? 0 : w2;
+            const valN2 = n2 === '' ? 0 : n2;
+            const valD = (d === '' || d === 0) ? 1 : d;
+
+            const improperN1 = valW1 * valD + valN1;
+            const improperN2 = valW2 * valD + valN2;
+            const addTotalN = improperN1 + improperN2;
+            const addResultW = Math.floor(addTotalN / valD);
+            const addResultN = addTotalN % valD;
+            const addNeedsRegroup = valN1 + valN2 >= valD;
+            const needsBorrow = valN1 < valN2;
+            const subTotalN = improperN1 - improperN2;
+            const isValidSub = subTotalN >= 0;
+            const subResultW = Math.floor(subTotalN / valD);
+            const subResultN = subTotalN % valD;
+            const mulIntPart = valW1 * valW2;
+            const mulFracPartNum = valN1 * valW2;
+            const mulCarry = Math.floor(mulFracPartNum / valD);
+            const mulRem = mulFracPartNum % valD;
+            const mulTotalW = mulIntPart + mulCarry;
+            const mulTotalN = mulRem;
+            const mulNeedsRegroup = mulFracPartNum >= valD;
+
+            const handleInputChange = (setter, correctSetter) => (e) => {
+                const value = e.target.value;
+                if (value === '') { setter(''); } 
+                else { const parsed = parseInt(value); if (!isNaN(parsed)) setter(parsed); }
+            };
+
+            const handleReset = () => { setStep(0); };
+            const switchMode = (op) => {
+                setOperation(op); setStep(0);
+                if (op === 'sub') { setW1(2); setN1(1); setW2(1); setN2(3); setD(4); }
+                else if (op === 'mul') { setW1(1); setN1(3); setW2(3); setD(8); }
+                else if (op === 'add') { setW1(1); setN1(3); setW2(2); setN2(2); setD(4); }
+            };
+            
+            const checkAnswer = (targetW, targetN) => {
+                const uW = userW === '' ? 0 : parseInt(userW);
+                const uN = userN === '' ? 0 : parseInt(userN);
+                
+                let isWOk = true; let isNOk = true;
+                if (targetW !== null) { if (uW !== targetW) isWOk = false; }
+                if (targetN !== null) { if (uN !== targetN) isNOk = false; }
+                if (targetW !== null) setWCorrect(isWOk);
+                if (targetN !== null) setNCorrect(isNOk);
+            };
+
+            const isAllCorrect = () => { return (wCorrect === true || wCorrect === null) && (nCorrect === true || nCorrect === null) && (wCorrect === true || nCorrect === true); };
+            
+            const isStepCompleted = () => {
+                 if (step <= 1) return true;
+                 if (operation === 'sub' && step === 2) {
+                     if (!needsBorrow) return true;
+                     return manualTrigger && isAllCorrect(); 
+                 }
+                 if (operation === 'sub' && step === 3) {
+                     return wCorrect === true && nCorrect === true;
+                 }
+                 if (operation === 'add') {
+                     if (step === 3) return isAllCorrect(); 
+                     if (step === 4 && addNeedsRegroup) return manualTrigger && isAllCorrect(); 
+                 }
+                 if (operation === 'mul' && step === 4 && mulNeedsRegroup) return manualTrigger && isAllCorrect();
+                 return isAllCorrect();
+            }
+
+            const maxSteps = (() => {
+                if (operation === 'add') return addNeedsRegroup ? 5 : 4;
+                if (operation === 'sub') return needsBorrow ? 4 : 3;
+                if (operation === 'mul') return mulNeedsRegroup ? 5 : 4;
+                return 4;
+            })();
+
+            const handleNext = () => setStep(prev => Math.min(prev + 1, maxSteps));
+            const handlePrev = () => setStep(prev => Math.max(prev - 1, 0));
+
+            // Helper to determine if we should show the borrowed state in header
+            const showBorrowedHeader = operation === 'sub' && needsBorrow && (
+                (step === 2 && manualTrigger && isAllCorrect()) || 
+                (step > 2)
+            );
+
+            const renderContent = () => {
+                if (step === 0) {
+                     return (
+                    <div className="flex flex-col items-center justify-center animate-fade-in py-4 md:py-8 w-full">
+                        <div className="bg-white p-6 md:p-8 rounded-[2rem] shadow-xl border-4 border-amber-100 w-full max-w-3xl relative">
+                        <div className="absolute top-0 left-0 w-full h-4 bg-amber-300 rounded-t-[1.5rem]"></div>
+                        <h2 className="text-xl md:text-2xl font-bold text-amber-800 mb-6 md:mb-8 text-center flex items-center justify-center gap-2">
+                            {operation === 'add' && '➕ 分數加法'} {operation === 'sub' && '➖ 分數減法'} {operation === 'mul' && '✖️ 分數乘法'}
+                        </h2>
+                        <div className="flex flex-col md:flex-row items-center justify-center gap-4 md:gap-12 mb-6 md:mb-8">
+                            <div className="flex items-center gap-2 md:gap-3 bg-amber-50 p-4 md:p-6 rounded-2xl border border-amber-200">
+                                <input type="number" value={w1} onChange={handleInputChange(setW1, setWCorrect)} className="w-12 h-16 md:w-16 md:h-20 text-3xl md:text-4xl text-center border-4 border-amber-300 rounded-xl focus:outline-none focus:border-amber-500 text-amber-900 font-bold" />
+                                <div className="flex flex-col items-center gap-1">
+                                    <input type="number" value={n1} onChange={handleInputChange(setN1, setNCorrect)} className="w-12 h-10 md:w-16 md:h-12 text-xl md:text-2xl text-center border-2 border-amber-300 rounded-lg font-bold" />
+                                    <div className="w-12 md:w-16 h-1 bg-amber-900 rounded-full"></div>
+                                    <div className="w-12 h-10 md:w-16 md:h-12 flex items-center justify-center text-xl md:text-2xl font-bold text-gray-500 bg-gray-100 rounded-lg cursor-not-allowed select-none">{valD}</div>
+                                </div>
+                            </div>
+                            <div className="text-4xl md:text-5xl font-black text-amber-400 drop-shadow-sm my-2 md:my-0">{operation === 'add' ? '+' : operation === 'sub' ? '−' : '×'}</div>
+                            <div className="flex items-center gap-2 md:gap-3 bg-amber-50 p-4 md:p-6 rounded-2xl border border-amber-200">
+                                {operation === 'mul' ? (
+                                    <div className="flex flex-col items-center"><label className="text-sm text-gray-500 font-bold mb-1">倍數</label><input type="number" value={w2} onChange={handleInputChange(setW2, setWCorrect)} className="w-20 h-20 text-4xl text-center border-4 border-amber-300 rounded-xl focus:outline-none focus:border-amber-500 text-amber-900 font-bold" /></div>
+                                ) : (
+                                    <><input type="number" value={w2} onChange={handleInputChange(setW2, setWCorrect)} className="w-12 h-16 md:w-16 md:h-20 text-3xl md:text-4xl text-center border-4 border-amber-300 rounded-xl focus:outline-none focus:border-amber-500 text-amber-900 font-bold" /><div className="flex flex-col items-center gap-1"><input type="number" value={n2} onChange={handleInputChange(setN2, setNCorrect)} className="w-12 h-10 md:w-16 md:h-12 text-xl md:text-2xl text-center border-2 border-amber-300 rounded-lg font-bold" /><div className="w-12 md:w-16 h-1 bg-amber-900 rounded-full"></div><div className="w-12 h-10 md:w-16 md:h-12 flex items-center justify-center text-xl md:text-2xl font-bold text-gray-500 bg-gray-100 rounded-lg cursor-not-allowed select-none">{valD}</div></div></>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex justify-center mb-6 md:mb-8">
+                            <label className="flex items-center gap-3 bg-amber-50/80 px-4 py-2 md:px-6 md:py-3 rounded-xl border border-amber-200 shadow-sm cursor-pointer hover:bg-amber-100 transition-colors w-full md:w-auto justify-center">
+                                <span className="text-amber-800 font-bold text-base md:text-lg whitespace-nowrap">一塊切幾片 (分母):</span>
+                                <input type="number" value={d} onChange={handleInputChange(setD, setNCorrect)} className="w-16 h-10 md:w-20 md:h-12 text-center border-2 border-amber-400 rounded-lg font-bold text-xl md:text-2xl text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                            </label>
+                        </div>
+                        {!isValidSub && operation === 'sub' && <div className="text-center text-red-500 font-bold mb-4 animate-bounce text-sm md:text-base">⚠️ 減數不能比被減數大喔！請調整數字。</div>}
+                        <button onClick={() => setStep(1)} disabled={operation === 'sub' && !isValidSub} className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xl md:text-2xl font-bold py-4 md:py-5 rounded-2xl shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"><Play fill="currentColor" size={24} className="md:w-7 md:h-7" /> 開始計算</button>
+                        </div>
+                    </div>
+                    );
+                }
+                
+                if (step === 1) {
+                    return (
+                    <div className="flex flex-col items-center gap-6 md:gap-10 animate-fade-in mt-4 md:mt-8 w-full">
+                        <div className="text-2xl md:text-3xl text-amber-900 font-black bg-white/80 px-6 py-4 md:px-12 md:py-6 rounded-full shadow-sm border border-amber-100 backdrop-blur-md flex items-center gap-2 md:gap-4 flex-wrap justify-center">
+                            <span className="text-gray-500 text-lg md:text-xl">題目：</span>
+                            <FractionDisplay w={valW1} n={valN1} d={valD} size="text-2xl md:text-3xl" />
+                            {operation==='add' ? '+' : operation==='sub' ? '−' : '×'}
+                            {operation === 'mul' ? <FractionDisplay w={valW2} isIntegerOnly size="text-2xl md:text-3xl" /> : <FractionDisplay w={valW2} n={valN2} d={valD} size="text-2xl md:text-3xl" />}
+                        </div>
+                        <div className="flex flex-col md:flex-row justify-center items-center gap-4 md:gap-16 w-full px-2">
+                            {operation === 'mul' ? (
+                                <div className="flex flex-col items-center gap-4">
+                                    <div className="text-2xl text-amber-700 font-bold">我們有 {valW2} 堆這樣的餅乾：</div>
+                                    <div className="flex gap-4 p-4 bg-purple-50 rounded-2xl border-2 border-purple-200">{Array.from({length: Math.min(valW2, 5)}).map((_, i) => (<div key={i} className="scale-75 md:scale-90 -mx-3 md:-mx-2"><CookieGroup whole={valW1} num={valN1} den={valD} /></div>))}{valW2 > 5 && <div className="self-center text-2xl font-bold text-gray-400">...</div>}</div>
+                                </div>
+                            ) : (
+                                <><CookieGroup whole={valW1} num={valN1} den={valD} label="第一堆" idBase={100} /><div className="flex items-center text-4xl md:text-6xl text-amber-500 font-black drop-shadow-md rotate-90 md:rotate-0 my-2">{operation === 'add' ? '+' : operation === 'sub' ? '−' : '×'}</div><CookieGroup whole={valW2} num={valN2} den={valD} label="第二堆" idBase={200} /></>
+                            )}
+                        </div>
+                    </div>
+                    );
+                }
+
+                if (operation === 'add') {
+                    if (step === 2) {
+                        const sumW = valW1 + valW2;
+                        return (<div className="flex flex-col items-center gap-4 md:gap-8 animate-fade-in w-full"><div className="msg-bubble bg-amber-100 text-amber-800"><span className="step-badge bg-amber-600">1</span>請算出：整數加整數</div><div className="flex justify-center items-start gap-4 md:gap-12 min-h-[200px] w-full px-2"><div className="flex flex-col items-center gap-2 p-4 bg-amber-50 rounded-3xl border-2 border-amber-200 shadow-md transform scale-105"><div className="flex gap-1 md:gap-2 flex-wrap max-w-[280px] justify-center">{Array.from({length: sumW}).map((_, i) => (<div key={i} className="animate-pop-in" style={{animationDelay: `${i*100}ms`}}><Cookie numerator={valD} denominator={valD} customColor={COLORS.whole} highlight idPrefix={`s2w${i}`} /></div>))}</div></div><div className="flex flex-col gap-4 items-center"><div className="text-2xl font-bold text-gray-600">{valW1} + {valW2} = ?</div><FractionInput targetW={sumW} targetN={null} d={valD} onCheck={checkAnswer} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} /></div></div></div>);
+                    }
+                    if (step === 3) {
+                        const sumN = valN1 + valN2; 
+                        return (<div className="flex flex-col items-center gap-4 md:gap-8 animate-fade-in w-full"><div className="msg-bubble bg-amber-100 text-amber-800 max-w-[90%]"><span className="step-badge bg-amber-600">2</span>請算出：分數加分數 (分子)</div><div className="flex flex-col md:flex-row justify-center items-center gap-6 md:gap-12 w-full px-2"><div className="opacity-40 scale-75 origin-center md:origin-right order-2 md:order-1"><div className="flex gap-1 flex-wrap max-w-[150px] justify-center">{Array.from({length: valW1+valW2}).map((_,i) => <Cookie key={i} numerator={valD} denominator={valD} customColor={COLORS.whole} idPrefix={`s3w${i}`}/>)}</div></div><div className="flex flex-col items-center p-4 md:p-6 bg-blue-50 rounded-3xl border-2 border-blue-200 shadow-lg w-full max-w-sm order-1 md:order-2"><div className="flex items-center gap-4 mb-4"><Cookie numerator={valN1} denominator={valD} idPrefix="s3p1" /><Plus className="text-blue-400" size={24} /><Cookie numerator={valN2} denominator={valD} idPrefix="s3p2" /></div><ArrowRight className="rotate-90 text-blue-300 mb-2" size={24} />
+                        
+                        <div className="flex flex-col items-center gap-2 mt-4"><div className="text-xl font-bold text-blue-600">{valN1}/{valD} + {valN2}/{valD} = ?</div><FractionInput targetW={null} targetN={sumN} d={valD} onCheck={checkAnswer} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} /></div></div></div></div>);
+                    }
+                    if (step === 4 && addNeedsRegroup) {
+                         const sumN = valN1 + valN2;
+                         const carry = Math.floor(sumN/valD);
+                         const rem = sumN % valD;
+                         return (<div className="flex flex-col items-center gap-4 md:gap-8 animate-fade-in w-full"><div className="msg-bubble bg-amber-100 text-amber-800 max-w-[90%]"><span className="step-badge bg-amber-600">3</span>碎片太多了，拼成大餅乾吧！</div><div className="flex flex-col items-center p-6 bg-blue-50 rounded-3xl border-2 border-blue-200 shadow-lg w-full max-w-md"><div onClick={() => setManualTrigger(true)} className={`relative min-h-[160px] w-full flex items-center justify-center p-3 rounded-xl transition-all duration-300 ${manualTrigger ? 'bg-white border-2 border-green-200' : 'bg-white cursor-pointer hover:bg-blue-50 border-2 border-blue-200 hover:border-blue-400 hover:shadow-md'}`}>{!manualTrigger ? (<div className="flex flex-col items-center"><div className="grid grid-cols-4 gap-2">{Array.from({length: sumN}).map((_,i) => (<div key={i} className="w-10 h-10 md:w-12 md:h-12 relative animate-scale-up"><svg viewBox="0 0 100 100"><path d="M 50 50 L 50 10 A 40 40 0 0 1 90 50 Z" fill={COLORS.fraction} stroke="#8d6e63" strokeWidth="3" transform={`rotate(${(360/valD) * 0.5}, 50, 50)`} /></svg></div>))}</div><span className="font-bold text-blue-700 mt-2 text-sm">共 {sumN} 片</span><div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full text-center pointer-events-none animate-pulse"><span className="bg-white/90 text-blue-600 px-3 py-1 rounded-full shadow border border-blue-100 text-sm font-bold">👆 點擊組合！</span></div></div>) : (<div className="flex gap-2 items-center animate-pop-in flex-wrap justify-center">{Array.from({length: carry}).map((_,i) => (<div key={i} className="flex flex-col items-center animate-bounce-custom"><Cookie numerator={valD} denominator={valD} highlight customColor={COLORS.whole} idPrefix={`s3c${i}`}/><span className="text-green-600 font-bold text-xs mt-1">拼成 {carry} 塊!</span></div>))}{rem > 0 && (<div className="flex flex-col items-center pl-2 border-l-2 border-dashed border-gray-200"><Cookie numerator={rem} denominator={valD} idPrefix="s3r" /><span className="text-gray-500 font-bold text-xs mt-1">剩 {rem} 片</span></div>)}</div>)}</div>{manualTrigger && <div className="mt-4"><FractionInput targetW={carry} targetN={rem} d={valD} onCheck={checkAnswer} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} /></div>}</div></div>);
+                    }
+                    if ((step === 4 && !addNeedsRegroup) || step === 5) {
+                        const sumN = valN1 + valN2;
+                        const carry = Math.floor(sumN / valD);
+                        const rem = sumN % valD;
+                        const sumW = valW1 + valW2;
+                        const finalW = addResultW; 
+                        const finalN = addResultN;
+                        const hint = addNeedsRegroup ? `提示：整數 (${sumW}) + 帶分數 (${carry} 又 ${rem}/${valD})` : `提示：整數 (${sumW}) + 分數 (${sumN}/${valD})`;
+
+                        return <ResultView w={finalW} n={finalN} d={valD} onCheck={checkAnswer} hint={hint} isAllCorrect={isAllCorrect()} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} />;
+                    }
+                }
+
+                if (operation === 'sub') {
+                    if (step === 2) {
+                        if (!needsBorrow) return (<div className="flex flex-col items-center gap-8 animate-fade-in"><div className="msg-bubble bg-green-100 text-green-800"><span className="step-badge bg-green-600">i</span>分數夠減，不用借位，直接減！</div><div className="text-8xl text-green-400">👍</div><button onClick={handleNext} className="mt-4 px-6 py-2 bg-green-500 text-white rounded-lg font-bold shadow-md hover:bg-green-600">繼續</button></div>);
+                        return (<div className="flex flex-col items-center gap-4 md:gap-8 animate-fade-in w-full"><div className="msg-bubble bg-red-50 text-red-800 border-red-200 max-w-[90%]"><span className="step-badge bg-red-500">1</span>分數不夠減，點擊借位後，整數和分子變多少？</div><div className="flex flex-col md:flex-row items-center justify-center gap-6 md:gap-12 w-full px-2"><div className="flex flex-col items-center p-4 bg-red-50 rounded-2xl border-2 border-red-200 shadow-lg order-1 w-full max-w-sm"><div className="flex items-center gap-1 md:gap-2 mb-2 min-h-[90px] pt-4 justify-center flex-wrap">{Array.from({length: valW1-1}).map((_,i) => <Cookie key={i} numerator={valD} denominator={valD} customColor={COLORS.whole} idPrefix={`s2sbw${i}`} />)}<div className="relative mx-1 md:mx-2 group"><div className={`absolute inset-0 rounded-full transition-opacity duration-300 ${manualTrigger ? 'bg-transparent' : 'animate-ping opacity-20 bg-red-400'}`}></div><Cookie numerator={valD} denominator={valD} customColor={manualTrigger ? COLORS.fraction : COLORS.whole} highlight idPrefix="borrowed" isExploded={manualTrigger} onClick={() => setManualTrigger(true)} className={`cursor-pointer transition-transform ${!manualTrigger && 'hover:scale-105'}`} showFractionCenter={manualTrigger} />{!manualTrigger && (<div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none opacity-50 group-hover:opacity-100 transition-opacity"><MousePointerClick className="text-white drop-shadow-md w-8 h-8" /></div>)}</div><Cookie numerator={valN1} denominator={valD} idPrefix="s2sbn" /></div>{manualTrigger && 
+                        <FractionInput targetW={valW1-1} targetN={valN1+valD} d={valD} onCheck={checkAnswer} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} />}</div></div></div>);
+                    }
+                    if (step === 3) {
+                        const adjustedW1 = needsBorrow ? valW1 - 1 : valW1; const adjustedN1 = needsBorrow ? valN1 + valD : valN1;
+                        return (<div className="flex flex-col items-center gap-4 md:gap-8 animate-fade-in w-full">
+                            <div className="msg-bubble bg-amber-100 text-amber-800 max-w-[90%]"><span className="step-badge bg-amber-600">2</span>請分別算出：整數減整數，分數減分數</div>
+                            <div className="flex flex-col gap-4 md:gap-6 items-center w-full px-2">
+                                <div className="flex flex-col md:flex-row items-center gap-4 md:gap-8 p-4 md:p-6 bg-white rounded-3xl shadow-lg w-full max-w-2xl">
+                                    <div className="flex flex-col items-center gap-2 flex-1">
+                                        <div className="flex items-center gap-2 text-gray-500 font-bold text-sm">
+                                            整數 (<span className="text-amber-700">{adjustedW1} - {valW2}</span>)
+                                        </div>
+                                        <div className="text-sm font-bold text-gray-400 mb-1 opacity-0 h-0">{adjustedW1} - {valW2} = ?</div>
+                                        <div className="flex gap-1 flex-wrap justify-center mb-2">{Array.from({length: subResultW}).map((_,i) => <Cookie key={i} numerator={valD} denominator={valD} customColor={COLORS.whole} idPrefix={`resW${i}`} />)}
+                                            {Array.from({length: valW2}).map((_,i) => (
+                                                <div key={i} className="relative opacity-60">
+                                                    <div className="grayscale">
+                                                        <Cookie numerator={valD} denominator={valD} customColor={COLORS.whole} isGhost />
+                                                    </div>
+                                                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+                                                        <X className="text-red-600 w-[80%] h-[80%] drop-shadow-md" strokeWidth={4} />
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <FractionInput targetW={subResultW} targetN={null} d={valD} onCheck={(w, n) => checkAnswer(w, n)} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} />
+                                    </div>
+                                    <div className="w-full h-px md:w-px md:h-24 bg-gray-200"></div>
+                                    <div className="flex flex-col items-center gap-2 flex-1">
+                                        <div className="flex items-center gap-2 text-gray-500 font-bold text-sm">
+                                            分數 (<div className="flex items-center gap-1 scale-90"><FractionDisplay n={adjustedN1} d={valD} size="text-sm" /> - <FractionDisplay n={valN2} d={valD} size="text-sm" /></div>)
+                                        </div>
+                                        <div className="text-sm font-bold text-gray-400 mb-1 opacity-0 h-0">{adjustedN1}/{valD} - {valN2}/{valD} = ?</div>
+                                        <div className="flex gap-2 items-center justify-center flex-wrap mb-2">
+                                            <div className="relative"><Cookie numerator={subResultN} denominator={valD} idPrefix="resN" /></div>
+                                            {Array.from({length: valN2}).map((_,i) => (<div key={i} className="relative scale-75 opacity-60"><Cookie numerator={1} denominator={valD} customColor={COLORS.fraction} isGhost /><div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10"><X className="text-red-600 w-[80%] h-[80%] drop-shadow-md" strokeWidth={4} /></div></div>))}
+                                        </div>
+                                        <FractionInput targetW={null} targetN={subResultN} d={valD} onCheck={(w, n) => checkAnswer(w, n)} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>);
+                    }
+                    if (step === 4) return <ResultView w={subResultW} n={subResultN} d={valD} onCheck={checkAnswer} isAllCorrect={isAllCorrect()} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} hint={`提示：整數 (${subResultW}) + 分數 (${subResultN}/${valD})`} />;
+                }
+
+                if (operation === 'mul') {
+                    if (step === 2) {
+                        return (<div className="flex flex-col items-center gap-8 animate-fade-in w-full"><div className="msg-bubble bg-purple-100 text-purple-800"><span className="step-badge bg-purple-500">1</span>請算出：整數 x 整數</div><div className="flex flex-col items-center p-6 bg-white rounded-3xl shadow-lg max-w-2xl"><div className="flex gap-4 flex-wrap justify-center">{Array.from({length: mulIntPart}).map((_, i) => (<div key={i} className="animate-pop-in" style={{animationDelay: `${i*100}ms`}}><Cookie numerator={valD} denominator={valD} customColor={COLORS.whole} highlight idPrefix={`mulInt${i}`} /></div>))}</div><div className="mt-4">
+                        <FractionInput targetW={mulIntPart} targetN={null} d={valD} onCheck={checkAnswer} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} /></div></div></div>);
+                    }
+                    if (step === 3) {
+                        return (<div className="flex flex-col items-center gap-8 animate-fade-in w-full"><div className="msg-bubble bg-purple-100 text-purple-800"><span className="step-badge bg-purple-500">2</span>請算出：分數 x 整數 (分子)</div><div className="flex flex-col items-center p-6 bg-blue-50 rounded-3xl border-2 border-blue-200 shadow-lg w-full max-w-md"><div className="flex flex-col items-center"><div className="grid grid-cols-4 gap-2">{Array.from({length: mulFracPartNum}).map((_,i) => (<div key={i} className="w-8 h-8 relative animate-scale-up"><svg viewBox="0 0 100 100"><path d="M 50 50 L 50 10 A 40 40 0 0 1 90 50 Z" fill={COLORS.fraction} stroke="#8d6e63" strokeWidth="3" transform={`rotate(${(360/valD) * 0.5}, 50, 50)`} /></svg></div>))}</div></div><div className="mt-4">
+                        <FractionInput targetW={null} targetN={mulFracPartNum} d={valD} onCheck={checkAnswer} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} /></div></div></div>);
+                    }
+                    if (step === 4 && mulNeedsRegroup) {
+                        return (<div className="flex flex-col items-center gap-8 animate-fade-in w-full"><div className="msg-bubble bg-purple-100 text-purple-800"><span className="step-badge bg-purple-500">3</span>碎片太多了，拼成大餅乾吧！</div><div className="flex flex-col items-center p-6 bg-blue-50 rounded-3xl border-2 border-blue-200 shadow-lg w-full max-w-md"><div onClick={() => setManualTrigger(true)} className={`relative min-h-[160px] w-full flex items-center justify-center p-3 rounded-xl transition-all duration-300 ${manualTrigger ? 'bg-white border-2 border-green-200' : 'bg-white cursor-pointer hover:bg-blue-50 border-2 border-blue-200 hover:border-blue-400 hover:shadow-md'}`}>{!manualTrigger ? (<div className="flex flex-col items-center"><div className="grid grid-cols-4 gap-2">{Array.from({length: mulFracPartNum}).map((_,i) => (<div key={i} className="w-8 h-8 relative"><svg viewBox="0 0 100 100"><path d="M 50 50 L 50 10 A 40 40 0 0 1 90 50 Z" fill={COLORS.fraction} stroke="#8d6e63" strokeWidth="3" transform={`rotate(${(360/valD) * 0.5}, 50, 50)`} /></svg></div>))}</div><div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full text-center pointer-events-none animate-pulse"><span className="bg-white/90 text-blue-600 px-3 py-1 rounded-full shadow border border-blue-100 text-sm font-bold">👆 點擊組合！</span></div></div>) : (<div className="flex gap-2 items-center animate-pop-in flex-wrap justify-center">{Array.from({length: mulCarry}).map((_,i) => (<div key={i} className="flex flex-col items-center animate-bounce-custom"><Cookie numerator={valD} denominator={valD} highlight customColor={COLORS.whole} idPrefix={`mulCarry${i}`}/><span className="text-green-600 font-bold text-xs mt-1">拼成 {mulCarry} 塊!</span></div>))}{mulRem > 0 && (<div className="flex flex-col items-center pl-2 border-l-2 border-dashed border-gray-200"><Cookie numerator={mulRem} denominator={valD} idPrefix="mulRem" /><span className="text-gray-500 font-bold text-xs mt-1">剩 {mulRem} 片</span></div>)}</div>)}</div>{manualTrigger && <div className="mt-4">
+                        <FractionInput targetW={mulCarry} targetN={mulRem} d={valD} onCheck={checkAnswer} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} /></div>}</div></div>);
+                    }
+                    if ((step === 4 && !mulNeedsRegroup) || step === 5) return <ResultView w={mulTotalW} n={mulTotalN} d={valD} onCheck={checkAnswer} hint={`提示：整數 (${mulIntPart}) + 分數 (${mulCarry > 0 ? `${mulCarry} 又 ${mulRem}/${d}` : `${mulRem}/${d}`})`} isAllCorrect={isAllCorrect()} userW={userW} setUserW={setUserW} userN={userN} setUserN={setUserN} wCorrect={wCorrect} setWCorrect={setWCorrect} nCorrect={nCorrect} setNCorrect={setNCorrect} />;
+                }
+                return null;
+            };
+
+            return (
+                <div className="h-full w-full flex flex-col">
+                    <header className="flex flex-col md:flex-row justify-between items-center p-4 bg-white/80 backdrop-blur-sm z-20 shrink-0 shadow-sm gap-2">
+                        <h1 className="text-xl md:text-3xl font-black text-amber-900 flex items-center gap-2 tracking-tight">
+                            <CookieIcon className="w-6 h-6 md:w-10 md:h-10 text-amber-700" fill="#d4a373" />
+                            <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-800 to-amber-600">餅乾工廠</span>
+                            <span className="text-sm md:text-lg bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full font-bold ml-2">
+                                {operation === 'add' ? '加法篇' : operation === 'sub' ? '減法篇' : '乘法篇'}
+                            </span>
+                        </h1>
+                        {step === 0 ? (
+                            <div className="flex bg-white p-1 rounded-xl shadow-inner scale-90 md:scale-100">
+                                <button onClick={() => switchMode('add')} className={`px-3 py-1 md:px-4 md:py-2 rounded-lg font-bold transition-all text-sm ${operation==='add' ? 'bg-amber-500 text-white shadow' : 'text-gray-400'}`}>加法</button>
+                                <button onClick={() => switchMode('sub')} className={`px-3 py-1 md:px-4 md:py-2 rounded-lg font-bold transition-all text-sm ${operation==='sub' ? 'bg-amber-500 text-white shadow' : 'text-gray-400'}`}>減法</button>
+                                <button onClick={() => switchMode('mul')} className={`px-3 py-1 md:px-4 md:py-2 rounded-lg font-bold transition-all text-sm ${operation==='mul' ? 'bg-amber-500 text-white shadow' : 'text-gray-400'}`}>乘法</button>
+                            </div>
+                        ) : (
+                            <button onClick={handleReset} className="flex items-center gap-1 text-amber-700 font-bold bg-white px-3 py-1.5 rounded-xl shadow border border-amber-100 text-sm"><RotateCcw size={16}/>重新設定</button>
+                        )}
+                    </header>
+
+                    <main className="flex-1 relative overflow-hidden bg-[#f4f1ea] m-2 rounded-xl border-4 border-white/50 shadow-inner">
+                        <div className="absolute top-0 right-0 w-64 h-64 bg-amber-300 rounded-full mix-blend-multiply filter blur-3xl opacity-20 pointer-events-none"></div>
+                        <div className="absolute bottom-0 left-0 w-64 h-64 bg-orange-300 rounded-full mix-blend-multiply filter blur-3xl opacity-20 pointer-events-none"></div>
+                        
+                        <div className="absolute inset-0 z-10 overflow-y-auto overflow-x-hidden scroll-content flex flex-col items-center p-4">
+                            {step >= 2 && (
+                                <div className="flex justify-center items-center gap-2 md:gap-4 mb-4 pb-2 border-b border-amber-200/50 animate-fade-in shrink-0 w-full sticky top-0 bg-[#f4f1ea]/90 backdrop-blur-sm z-30 py-2">
+                                    <span className="text-gray-500 font-bold text-sm">題目：</span>
+                                    {/* 減法借位後動態顯示題目，現在包含步驟 3 (step > 2) */}
+                                    {showBorrowedHeader ? (
+                                         <div className="flex items-center gap-2">
+                                             <div className="text-red-600 font-bold bg-red-50 px-2 rounded border-2 border-red-400">
+                                                <FractionDisplay w={valW1-1} n={valN1+valD} d={valD} size="text-xl" color="text-red-600" />
+                                             </div>
+                                             <span className="text-xl font-black text-amber-500">−</span>
+                                             <FractionDisplay w={valW2} n={valN2} d={valD} size="text-xl" color="text-gray-700" />
+                                         </div>
+                                    ) : (
+                                        <>
+                                            <FractionDisplay w={valW1} n={valN1} d={valD} size="text-xl" color="text-gray-700" 
+                                                highlightW={(operation === 'add' && step === 2) || (operation === 'mul' && step === 2)} 
+                                                highlightF={(operation === 'add' && step === 3) || (operation === 'mul' && step === 3)} 
+                                                highlightAll={operation === 'sub' && step === 2} />
+                                            <span className="text-xl font-black text-amber-500">{operation === 'add' ? '+' : operation === 'sub' ? '−' : '×'}</span>
+                                            {operation === 'mul' ? 
+                                                <FractionDisplay w={valW2} isIntegerOnly size="text-xl" color="text-gray-700" highlightW={operation === 'mul' && (step === 2 || step === 3)} /> : 
+                                                <FractionDisplay w={valW2} n={valN2} d={valD} size="text-xl" color="text-gray-700" highlightW={operation === 'add' && step === 2} highlightF={operation === 'add' && step === 3} />
+                                            }
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                            {renderContent()}
+                        </div>
+                    </main>
+
+                    {step > 0 && (
+                        <div className="p-3 bg-white/80 backdrop-blur-md border-t border-white shadow-lg shrink-0 flex justify-between items-center z-20">
+                            <button onClick={handlePrev} disabled={step === 1} className={`flex items-center gap-1 px-4 py-2 rounded-xl font-bold text-sm ${step === 1 ? 'bg-gray-100 text-gray-300' : 'bg-amber-100 text-amber-800'}`}>上一步</button>
+                            <div className="flex gap-2">
+                                {Array.from({length: maxSteps}).map((_, i) => (
+                                    <div key={i} className={`w-2 h-2 rounded-full transition-all ${step >= i + 1 ? 'bg-amber-500 scale-125' : 'bg-gray-300'}`} />
+                                ))}
+                            </div>
+                            <button onClick={handleNext} disabled={step > 1 && !isStepCompleted()} className={`flex items-center gap-1 px-6 py-2 rounded-xl font-bold text-sm ${step > 1 && !isStepCompleted() ? 'bg-gray-100 text-gray-300' : 'bg-gradient-to-r from-green-500 to-green-600 text-white shadow-lg animate-pulse'}`}>
+                                {step === maxSteps ? '完成' : '下一步'} <ChevronRight size={16} />
+                            </button>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<CookieFractionApp />);
+    </script>
+</body>
+</html>
